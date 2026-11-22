@@ -28,6 +28,7 @@ def chat(prompt: str) -> str:
 
     ストリーミングで受ける。途中に応答待ちの上限があるゲートウェイを挟むと
     一括応答では遅いモデルの長い要約が切断されることがあるため。
+    ストリーミング非対応のサーバーが一括JSONで返した場合は、そちらも読む。
     """
     base_url = os.environ["LLM_BASE_URL"].rstrip("/")
     payload = {
@@ -47,6 +48,18 @@ def chat(prompt: str) -> str:
     )
     parts: list[str] = []
     with urllib.request.urlopen(request, timeout=LLM_TIMEOUT_SEC) as response:
+        content_type = response.headers.get_content_type()
+        if content_type == "application/json":
+            # ストリーミング非対応のサーバーは一括JSONで返す
+            event = json.loads(response.read().decode("utf-8"))
+            if "error" in event:
+                raise ValueError(f"LLM error: {event['error']}")
+            for choice in event.get("choices", []):
+                parts.append(choice.get("message", {}).get("content") or "")
+            content = "".join(parts)
+            if not content.strip():
+                raise ValueError("LLM returned an empty response.")
+            return content.strip()
         for raw_line in response:
             line = raw_line.decode("utf-8").strip()
             if not line.startswith("data:"):
