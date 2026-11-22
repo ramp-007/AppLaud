@@ -52,6 +52,11 @@ else
     exit 1
 fi
 
+# launchd の WatchPaths はマウントパスを引数で渡さないため、設定のボリューム名から決める
+if [ -z "$MOUNTED_DEVICE_PATH" ] && [ $LOCAL_ONLY -eq 0 ] && [ -n "$RECORDER_NAME" ]; then
+    MOUNTED_DEVICE_PATH="/Volumes/${RECORDER_NAME}"
+fi
+
 if [ -z "$MOUNTED_DEVICE_PATH" ] && [ $LOCAL_ONLY -eq 0 ]; then
     echo "エラー: マウントされたUSBデバイスのパスが指定されていません。" >&2
     echo "使用法: $0 <マウントパス> [--config <設定ファイル>] または $0 --local-only [--config <設定ファイル>]" >&2
@@ -186,7 +191,7 @@ abs_markdown_output_dir="$(cd "${SCRIPT_DIR}" && realpath "${MARKDOWN_OUTPUT_DIR
 abs_audio_dest_dir_for_python="$(cd "${SCRIPT_DIR}" && realpath "${AUDIO_DEST_DIR}")"
 
 echo "Pythonスクリプトを呼び出します: $abs_python_script_path (対象ディレクトリ: $abs_audio_dest_dir_for_python)"
-python3 "$abs_python_script_path" \
+"${PYTHON_BIN:-python3}" "$abs_python_script_path" \
     --audio_processing_dir "$abs_audio_dest_dir_for_python" \
     --markdown_output_dir "$abs_markdown_output_dir" \
     --summary_prompt_file_path "$abs_summary_prompt_file_path" \
