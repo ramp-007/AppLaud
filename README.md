@@ -1,5 +1,14 @@
 # AIボイスレコーダー化アプリ (AppLaud)
 
+> **このフォークについて**
+> 本リポジトリは [nyanko3141592/AppLaud](https://github.com/nyanko3141592/AppLaud) のフォークです。オリジナルは Gemini API で文字起こしと要約を行いますが、このフォークではどちらもローカルで完結させています（作者の許可を得て公開しています）。
+>
+> 本家との違い:
+> * 文字起こし: Gemini API → speech.cpp（ReazonSpeech）によるローカル実行
+> * 要約: Gemini API → LM Studio 等の OpenAI 互換 API（ローカルLLM）
+> * 音声データが外部に送信されません
+> * `file_mover.sh`: RECORDER_NAME からマウントパスを補完、PYTHON_BIN 対応
+
 ## 概要
 
 AppLaudは、USBボイスレコーダーをMacに接続した際に、音声ファイルを自動的に取り込み、文字起こしと要約を行うアプリケーションです。生成されたテキストはMarkdownファイルとして保存され、日々の音声記録の管理と活用を効率化します。
@@ -117,3 +126,7 @@ AppLaudは、USBボイスレコーダーをMacに接続した際に、音声フ�
 *   `launchd.plist` の設定を簡略化する補助スクリプトや、より詳細なインストラクションの提供。
 
 詳細は `document/project.md` を参照してください。
+
+## ライセンス
+
+本ソフトウェアはMITライセンスのもとで公開しています。詳細は [LICENSE](LICENSE) を参照してください。
