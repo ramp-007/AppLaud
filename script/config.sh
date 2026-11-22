@@ -3,8 +3,15 @@
 # --- 設定（すべてexportで環境変数化）---
 
 # --- TODO: Setting ---
-# Google Gemini APIキー
-export GOOGLE_API_KEY="YOUR_GOOGLE_API_KEY"
+# 要約に使うLLM（LM Studio の OpenAI互換サーバー。他PCのモデルも LM Studio Link 経由で同じ URL から使える）
+# 接続先・キー・モデル名は Git 管理外の ~/.config/applaud/llm.env に置く（launchd は端末の環境変数を引き継がないため）
+[ -f "$HOME/.config/applaud/llm.env" ] && source "$HOME/.config/applaud/llm.env"
+# 文字起こしは speech.cpp（https://github.com/nyosegawa/speech.cpp）。モデルは初回に自動ダウンロードされる
+export SPEECH_BIN="$HOME/.local/bin/speech"
+export ASR_MODEL="reazonspeech-v2"
+export VAD_MODEL="silero-vad"
+# 実行する Python（venv）
+export PYTHON_BIN="/path/to/AppLaud/.venv/bin/python3"
 
 # --- TODO: Setting ---
 # 監視するボイスレコーダーのボリューム名
@@ -38,14 +45,6 @@ export PROCESSED_LOG_FILE="../debug/processed_log.jsonl"
 # 処理対象の拡張子 (zsh配列形式で定義)
 export TARGET_EXTENSIONS_ARRAY=(-iname '*.wav' -o -iname '*.mp3' -o -iname '*.m4a')
 
-# --- TODO: Setting ---
-# ステータス管理ファイル
-export STATUS_FILE_PATH="/path/to/processing_status.jsonl"
-
-# --- TODO: Setting ---
-# プロンプトテンプレートファイル
-export PROMPT_TEMPLATE_PATH="../prompt/template.txt"
-
 # --- ここまで設定 ---
 
 # 設定値の確認 (デバッグ用)
@@ -61,12 +60,3 @@ for element in "${TARGET_EXTENSIONS_ARRAY[@]}"; do
   echo "  - '$element'"
 done
 echo "-------------------------"
-
-# 設定内容の確認用 (デバッグ時にコメントを外してください)
-# echo "RECORDER_NAME: $RECORDER_NAME"
-# echo "AUDIO_DEST_DIR: $AUDIO_DEST_DIR"
-# echo "MARKDOWN_OUTPUT_DIR: $MARKDOWN_OUTPUT_DIR"
-# echo "PYTHON_SCRIPT_PATH: $PYTHON_SCRIPT_PATH"
-# echo "SEARCH_PATTERNS: ${SEARCH_PATTERNS[@]}"
-# echo "STATUS_FILE_PATH: $STATUS_FILE_PATH"
-# echo "PROMPT_TEMPLATE_PATH: $PROMPT_TEMPLATE_PATH" 

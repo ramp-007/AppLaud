@@ -6,18 +6,94 @@ import pathlib
 import tempfile
 import shutil
 import re  # For filename sanitization
+import subprocess
+import urllib.request
 
-import google.generativeai as genai
 from pydub import AudioSegment
 
 # Constants
-CHUNK_MAX_DURATION_MS = 20 * 60 * 1000  # 20 minutes in milliseconds
+# speech.cpp は長い録音をそのまま扱えるので、分割は1時間を超えるときだけ（分割すると重複部分の文が二重になる）
+CHUNK_MAX_DURATION_MS = 60 * 60 * 1000  # 60 minutes in milliseconds
 OVERLAP_MS = 1 * 60 * 1000  # 1 minute in milliseconds
 MAX_FILENAME_LENGTH = 50  # Max length for the AI generated part of the filename
+LLM_TIMEOUT_SEC = 1800  # 要約はローカル/他PCのモデルなので長めに待つ
+SPEECH_BIN = os.getenv("SPEECH_BIN", str(pathlib.Path.home() / ".local/bin/speech"))
+ASR_MODEL = os.getenv("ASR_MODEL", "reazonspeech-v2")
+VAD_MODEL = os.getenv("VAD_MODEL", "silero-vad")
+ASR_TIMEOUT_SEC = 3600
 
 
-def generate_filename_from_summary(model, summary_text):
-    """Generates a filename suggestion from the summary text using Gemini API."""
+def chat(prompt: str) -> str:
+    """OpenAI互換API（LM Studio など）に1回問い合わせて本文を返す。
+
+    ストリーミングで受ける。ゲートウェイ（Bifrost の vram-gate）は応答が60秒返らないと
+    切るため、一括応答だと遅いモデルの長い要約が 503 になる。
+    """
+    base_url = os.environ["LLM_BASE_URL"].rstrip("/")
+    payload = {
+        "model": os.environ["LLM_MODEL"],
+        "messages": [{"role": "user", "content": prompt}],
+        "temperature": 0.3,
+        "stream": True,
+    }
+    headers = {"Content-Type": "application/json"}
+    api_key = os.getenv("LLM_API_KEY")
+    if api_key:
+        headers["Authorization"] = f"Bearer {api_key}"
+    request = urllib.request.Request(
+        f"{base_url}/chat/completions",
+        data=json.dumps(payload).encode("utf-8"),
+        headers=headers,
+    )
+    parts: list[str] = []
+    with urllib.request.urlopen(request, timeout=LLM_TIMEOUT_SEC) as response:
+        for raw_line in response:
+            line = raw_line.decode("utf-8").strip()
+            if not line.startswith("data:"):
+                continue
+            data = line[len("data:"):].strip()
+            if data == "[DONE]":
+                break
+            event = json.loads(data)
+            if "error" in event:
+                raise ValueError(f"LLM stream error: {event['error']}")
+            for choice in event.get("choices", []):
+                parts.append(choice.get("delta", {}).get("content") or "")
+    content = "".join(parts)
+    if not content.strip():
+        raise ValueError("LLM returned an empty response.")
+    return content.strip()
+
+
+def speech_transcribe(audio_path) -> str:
+    """speech.cpp で音声をローカル文字起こしする。
+
+    silero-vad が発話のある区間だけを認識に回すので、無音は空文字になる
+    （Whisper のような「ご視聴ありがとうございました」の幻覚が出ない）。
+    speech は WAV しか読めないため、他の形式は一時 WAV に変換して渡す。
+    """
+    audio_path = pathlib.Path(audio_path)
+    with tempfile.TemporaryDirectory() as tmp_dir:
+        wav_path = audio_path
+        if audio_path.suffix.lower() != ".wav":
+            wav_path = pathlib.Path(tmp_dir) / f"{audio_path.stem}.wav"
+            AudioSegment.from_file(audio_path).export(wav_path, format="wav")
+        result = subprocess.run(
+            [SPEECH_BIN, "asr", ASR_MODEL, "--vad", VAD_MODEL, str(wav_path)],
+            capture_output=True,
+            text=True,
+            timeout=ASR_TIMEOUT_SEC,
+        )
+    # 3 は「モデルの最大長で止まったが全文は出力済み」なので失敗にしない
+    if result.returncode not in (0, 3):
+        raise RuntimeError(
+            f"speech asr failed (exit {result.returncode}): {result.stderr.strip()[-500:]}"
+        )
+    return result.stdout.strip()
+
+
+def generate_filename_from_summary(summary_text):
+    """Generates a filename suggestion from the summary text using the LLM."""
     print("Generating filename from summary...")
     prompt = (
         f"以下の要約内容の最も重要なトピックを反映した、具体的で短い日本語のファイル名を**一つだけ作成**してください。"
@@ -28,14 +104,10 @@ def generate_filename_from_summary(model, summary_text):
         f"\n\n作成ファイル名:"
     )
     try:
-        response = model.generate_content(prompt)
-        if response.candidates and response.candidates[0].content.parts:
-            suggested_name = response.candidates[0].content.parts[0].text.strip()
-            print(f"API suggested filename: {suggested_name}")
-            return suggested_name
-        else:
-            print("Warning: Filename generation returned no suggestion.")
-            return None
+        # モデルが複数行で返すことがあるので先頭の非空行だけ使う
+        suggested_name = chat(prompt).splitlines()[0].strip()
+        print(f"API suggested filename: {suggested_name}")
+        return suggested_name
     except Exception as e:
         print(f"Error during filename generation: {e}")
         return None
@@ -64,23 +136,11 @@ def sanitize_filename(filename_suggestion, max_length=MAX_FILENAME_LENGTH):
     return text
 
 
-def transcribe_chunk(model, audio_chunk_path, transcription_output_path):
-    """Uploads a single audio chunk, transcribes it, and saves the transcription."""
-    print(f"Uploading chunk: {audio_chunk_path}...")
-    audio_file_part = genai.upload_file(path=audio_chunk_path)
-    print(f"Completed upload: {audio_file_part.name}")
-
-    print(f"Transcribing chunk {audio_file_part.name}...")
-    response = model.generate_content(
-        ["この音声ファイルを文字起こししてください。", audio_file_part]
-    )
-    print(f"Deleting uploaded chunk from API: {audio_file_part.name}")
-    genai.delete_file(audio_file_part.name)  # Delete from GenAI service
-
-    transcription_text = ""
-    if response.candidates and response.candidates[0].content.parts:
-        transcription_text = response.candidates[0].content.parts[0].text
-    else:
+def transcribe_chunk(audio_chunk_path, transcription_output_path):
+    """Transcribes a single audio chunk locally and saves the transcription."""
+    print(f"Transcribing chunk {audio_chunk_path}...")
+    transcription_text = speech_transcribe(audio_chunk_path)
+    if not transcription_text:
         print(f"Warning: Transcription for chunk {audio_chunk_path} returned no text.")
 
     # Save transcription to file
@@ -98,7 +158,7 @@ def transcribe_chunk(model, audio_chunk_path, transcription_output_path):
     return transcription_text
 
 
-def transcribe_audio(model, audio_file_path, temp_chunk_dir_path):
+def transcribe_audio(audio_file_path, temp_chunk_dir_path):
     """
     Handles audio transcription, including splitting long files into chunks
     with overlap, transcribing each chunk, and managing temporary files for reuse.
@@ -132,30 +192,15 @@ def transcribe_audio(model, audio_file_path, temp_chunk_dir_path):
             with open(short_transcription_cache, "r", encoding="utf-8") as f:
                 return f.read()
         print("Audio is short enough, transcribing directly.")
-        print(f"Uploading file: {audio_file_path}...")
-        audio_file_full = genai.upload_file(path=audio_file_path)
-        print(f"Completed upload: {audio_file_full.name}")
-
-        print("Transcribing audio...")
-        response = model.generate_content(
-            ["この音声ファイルを文字起こししてください。", audio_file_full]
-        )
-        print(f"Deleting uploaded file from API: {audio_file_full.name}")
-        genai.delete_file(audio_file_full.name)
-        if response.candidates and response.candidates[0].content.parts:
-            transcription = response.candidates[0].content.parts[0].text
-            # キャッシュとして保存
-            try:
-                with open(short_transcription_cache, "w", encoding="utf-8") as f:
-                    f.write(transcription)
-                print(f"Transcription cached to: {short_transcription_cache}")
-            except Exception as e:
-                print(f"Warning: Failed to cache transcription: {e}")
-            return transcription
-        else:
-            raise ValueError(
-                "Direct transcription failed or returned an empty response."
-            )
+        transcription = speech_transcribe(audio_file_path)
+        # キャッシュとして保存
+        try:
+            with open(short_transcription_cache, "w", encoding="utf-8") as f:
+                f.write(transcription)
+            print(f"Transcription cached to: {short_transcription_cache}")
+        except Exception as e:
+            print(f"Warning: Failed to cache transcription: {e}")
+        return transcription
     else:
         print(
             f"Audio is long, splitting into chunks with overlap into {temp_chunk_dir_path}..."
@@ -205,12 +250,12 @@ def transcribe_audio(model, audio_file_path, temp_chunk_dir_path):
                     )
                     # Fall through to transcribe if reading fails
                     transcription_part = transcribe_chunk(
-                        model, chunk_audio_file_path, chunk_transcription_file_path
+                        chunk_audio_file_path, chunk_transcription_file_path
                     )
             else:
                 print(f"Transcribing chunk {chunk_id}: {chunk_audio_file_path}")
                 transcription_part = transcribe_chunk(
-                    model, chunk_audio_file_path, chunk_transcription_file_path
+                    chunk_audio_file_path, chunk_transcription_file_path
                 )
 
             all_transcriptions.append(transcription_part)
@@ -226,15 +271,11 @@ def transcribe_audio(model, audio_file_path, temp_chunk_dir_path):
         return full_transcription  # Temporary chunk files are cleaned up by main
 
 
-def summarize_text(model, text, prompt_template):
+def summarize_text(text, prompt_template):
     """Summarizes the given text using the provided prompt template."""
     print("Summarizing text...")
     prompt = prompt_template.replace("{{TRANSCRIPTION}}", text)
-    response = model.generate_content(prompt)
-    if response.candidates and response.candidates[0].content.parts:
-        return response.candidates[0].content.parts[0].text
-    else:
-        raise ValueError("Summarization failed or returned an empty response.")
+    return chat(prompt)
 
 
 def save_markdown(text, output_dir, generated_filename_base, file_date):
@@ -299,21 +340,18 @@ def main():
     )
     args = parser.parse_args()
 
-    api_key = os.getenv("GOOGLE_API_KEY")
-    if not api_key:
-        print("Error: GOOGLE_API_KEY environment variable not set.")
-        if args.processed_log_file_path and args.audio_processing_dir:
-            log_processed_file(
-                args.processed_log_file_path,
-                pathlib.Path(args.audio_processing_dir).name,
-                None,
-                "failure",
-                "GOOGLE_API_KEY not set",
-            )
+    missing_env = [k for k in ("LLM_BASE_URL", "LLM_MODEL") if not os.getenv(k)]
+    if missing_env:
+        message = f"{', '.join(missing_env)} environment variable not set."
+        print(f"Error: {message}")
+        log_processed_file(
+            args.processed_log_file_path,
+            pathlib.Path(args.audio_processing_dir).name,
+            None,
+            "failure",
+            message,
+        )
         return
-
-    genai.configure(api_key=api_key)
-    model = genai.GenerativeModel("gemini-1.5-flash")  # Using recommended model
 
     processing_dir = pathlib.Path(args.audio_processing_dir)
     markdown_output_dir = pathlib.Path(args.markdown_output_dir)
@@ -376,7 +414,6 @@ def main():
             transcription = None
             try:
                 transcription = transcribe_audio(
-                    model,
                     original_audio_path,
                     temp_chunk_processing_dir if cleanup_temp_dir_on_success else None,
                 )
@@ -392,9 +429,23 @@ def main():
                 # Continue to the next file if transcription fails
                 continue
 
+            if not transcription.strip():
+                # 無音の録音は要約できない。毎回再処理しないよう done へ移す
+                print(f"No speech detected in {original_audio_filename}.")
+                log_processed_file(
+                    processed_log_file_path,
+                    original_audio_filename,
+                    None,
+                    "no_speech",
+                )
+                shutil.move(
+                    str(original_audio_path), str(done_dir / original_audio_filename)
+                )
+                continue
+
             try:
-                summary = summarize_text(model, transcription, prompt_template)
-                suggested_filename_base = generate_filename_from_summary(model, summary)
+                summary = summarize_text(transcription, prompt_template)
+                suggested_filename_base = generate_filename_from_summary(summary)
                 sanitized_filename_base = sanitize_filename(suggested_filename_base)
 
                 # Get audio file creation date
