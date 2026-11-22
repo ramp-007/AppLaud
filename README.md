@@ -25,13 +25,13 @@ AppLaudは、USBボイスレコーダーをMacに接続した際に、音声フ�
 *   **`file_mover.sh` (zshスクリプト):** USBデバイスの監視、音声ファイルの検出と移動、Pythonスクリプトの呼び出しを行います。全ての検出された音声ファイルを毎回必ず移動し、Pythonスクリプトを呼び出します。
 *   **`transcribe_summarize.py` (Pythonスクリプト):** speech.cpp による文字起こし、OpenAI 互換 API による要約、Markdownファイル生成、処理記録を行います。
 *   **`config.sh` (設定ファイル):** ボイスレコーダーの名称、各種フォルダパス、処理対象の拡張子などを設定します。
-*   **`launchd` (macOS):** USBデバイス接続をトリガーとして `file_mover.sh` を実行します。書類フォルダの読み取り権限（TCC）を保つため、`AppLaudMover.app` を経由して起動します。
+*   **`launchd` (macOS):** USBデバイス接続をトリガーとして `file_mover.sh` を実行します。
 
 ## セットアップ
 
 1.  **リポジトリのクローン:**
     ```bash
-    git clone https://github.com/your-username/AppLaud.git
+    git clone https://github.com/ramp-007/AppLaud.git
     cd AppLaud
     ```
 2.  **設定ファイルの編集:**
@@ -40,9 +40,10 @@ AppLaudは、USBボイスレコーダーをMacに接続した際に、音声フ�
         *   `VOICE_FILES_SUBDIR`: 音声ファイルが格納されているUSBデバイス内のサブディレクトリ名。
         *   `AUDIO_DEST_DIR`: 音声ファイルの移動先ローカルフォルダ。
         *   `MARKDOWN_OUTPUT_DIR`: Markdown要約ファイルの出力先ローカルフォルダ。
+        *   `PYTHON_BIN`: 実行する Python のパス（下記 venv のパスに合わせてください）。
         *   その他、必要に応じてパスを調整してください。
 3.  **依存関係のインストール:**
-    *   Python パッケージ: `pip install -r requirements.txt`（pydub。mp3/m4a の変換には ffmpeg も必要）
+    *   Python パッケージ: `python3 -m venv .venv` で仮想環境を作り、`.venv/bin/pip install -r requirements.txt`（pydub。mp3/m4a の変換には ffmpeg も必要）
     *   文字起こし: [speech.cpp](https://github.com/nyosegawa/speech.cpp) の `speech` バイナリを `~/.local/bin/speech` に置きます（モデルは初回実行時に自動ダウンロード）
 4.  **LLM 接続先の設定:**
     *   要約は OpenAI 互換 API（LM Studio など）を利用します。
@@ -52,10 +53,11 @@ AppLaudは、USBボイスレコーダーをMacに接続した際に、音声フ�
         LLM_MODEL="your-model-name"
         LLM_API_KEY="local"
         ```
+    *   接続先を他マシンのサーバーに向けた場合、要約対象のテキスト（文字起こし結果）はそのサーバーへ送信されます。音声ファイル自体は送信されません。
 5.  **`launchd` エージェントの設定 (macOSユーザー向け):**
     *   USBデバイス接続時に `file_mover.sh` を自動実行するために、`launchd` のエージェントを設定する必要があります。
-    *   本リポジトリの `document/com.example.applaud.filemover.plist` は、このための設定ファイルテンプレートです。
-    *   **重要: 設定はすべて `script/config.sh` で一元管理してください。APIキーやパスは `.plist` には直接書かず、`config.sh` にまとめて記述します。**
+    *   本リポジトリの `script/com.example.applaud.filemover.plist` は、このための設定ファイルテンプレートです。
+    *   **重要: 設定はすべて `script/config.sh` で一元管理してください。APIキーやパスは `.plist` には直接書かず、`config.sh` と `~/.config/applaud/llm.env` にまとめて記述します。**
     *   `.plist` の `ProgramArguments` で `--config /ABSOLUTE/PATH/TO/YOUR/AppLaud/script/config.sh` を渡すことで、設定ファイルの場所を明示的に指定できます。
     *   **file_mover.sh 側の設定ファイル読込例:**
         ```zsh
@@ -118,7 +120,7 @@ AppLaudは、USBボイスレコーダーをMacに接続した際に、音声フ�
 *   APIキーの取り扱いには十分注意してください。環境変数など、安全な方法で管理してください。
 *   長時間音声の処理には時間がかかる場合があります。
 
-詳細は `document/project.md` を参照してください。
+詳細は `document/project.md` を参照してください（本家の設計文書で、Gemini 構成前提の記述を含みます）。
 
 ## ライセンス
 

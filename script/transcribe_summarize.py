@@ -26,8 +26,8 @@ ASR_TIMEOUT_SEC = 3600
 def chat(prompt: str) -> str:
     """OpenAI互換API（LM Studio など）に1回問い合わせて本文を返す。
 
-    ストリーミングで受ける。ゲートウェイ（Bifrost の vram-gate）は応答が60秒返らないと
-    切るため、一括応答だと遅いモデルの長い要約が 503 になる。
+    ストリーミングで受ける。途中に応答待ちの上限があるゲートウェイを挟むと
+    一括応答では遅いモデルの長い要約が切断されることがあるため。
     """
     base_url = os.environ["LLM_BASE_URL"].rstrip("/")
     payload = {
