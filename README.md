@@ -7,16 +7,16 @@ AppLaudは、USBボイスレコーダーをMacに接続した際に、音声フ�
 ## 主な機能
 
 *   **自動ファイル取り込み:** 指定されたUSBボイスレコーダーの接続を検知し、音声ファイル（wav, mp3, m4a）を自動でローカルフォルダに移動します。
-*   **AIによる文字起こしと要約:** Gemini APIを利用して、音声ファイルの文字起こしと要約を高精度で行います。
+*   **AIによる文字起こしと要約:** 文字起こしは speech.cpp でローカルに実行し、要約は OpenAI 互換 API（LM Studio など）に送って行います。音声そのものは外部に送信しません。
 *   **Markdown形式での保存:** 要約結果をMarkdownファイルとして、整理された形式で保存します。ファイル名は日付と内容に基づき自動生成されます。
-*   **長時間音声対応:** 20分を超える音声ファイルは自動的に分割処理され、APIの制限に対応しつつ、途切れることのない文字起こし結果を得られます。
+*   **長時間音声対応:** 1時間を超える音声のみ自動的に分割して処理します（短い音声を分割すると継ぎ目で文が二重になるため）。
 
 ## システム構成要素
 
 *   **`file_mover.sh` (zshスクリプト):** USBデバイスの監視、音声ファイルの検出と移動、Pythonスクリプトの呼び出しを行います。全ての検出された音声ファイルを毎回必ず移動し、Pythonスクリプトを呼び出します。
-*   **`transcribe_summarize.py` (Pythonスクリプト):** Gemini APIとの連携、音声ファイルの文字起こし、要約、Markdownファイル生成、処理記録を行います。
+*   **`transcribe_summarize.py` (Pythonスクリプト):** speech.cpp による文字起こし、OpenAI 互換 API による要約、Markdownファイル生成、処理記録を行います。
 *   **`config.sh` (設定ファイル):** ボイスレコーダーの名称、各種フォルダパス、処理対象の拡張子などを設定します。
-*   **`launchd` (macOS):** USBデバイス接続をトリガーとして `file_mover.sh` を実行します。 (ユーザーによる設定が必要です)
+*   **`launchd` (macOS):** USBデバイス接続をトリガーとして `file_mover.sh` を実行します。書類フォルダの読み取り権限（TCC）を保つため、`AppLaudMover.app` を経由して起動します。
 
 ## セットアップ
 
@@ -32,16 +32,16 @@ AppLaudは、USBボイスレコーダーをMacに接続した際に、音声フ�
         *   `AUDIO_DEST_DIR`: 音声ファイルの移動先ローカルフォルダ。
         *   `MARKDOWN_OUTPUT_DIR`: Markdown要約ファイルの出力先ローカルフォルダ。
         *   その他、必要に応じてパスを調整してください。
-3.  **依存ライブラリのインストール (Python):**
-    ```bash
-    pip install google-generativeai pydub
-    ```
-    (Pythonの実行環境によっては `pip3` を使用してください。)
-4.  **APIキーの設定:**
-    *   Google CloudでGemini APIを有効にし、APIキーを取得してください。
-    *   取得したAPIキーを環境変数 `GOOGLE_API_KEY` に設定します。シェルの設定ファイル (例: `~/.zshrc`, `~/.bash_profile`) に追記するか、`launchd` の設定ファイルに含める方法があります。
+3.  **依存関係のインストール:**
+    *   Python パッケージ: `pip install -r requirements.txt`（pydub。mp3/m4a の変換には ffmpeg も必要）
+    *   文字起こし: [speech.cpp](https://github.com/nyosegawa/speech.cpp) の `speech` バイナリを `~/.local/bin/speech` に置きます（モデルは初回実行時に自動ダウンロード）
+4.  **LLM 接続先の設定:**
+    *   要約は OpenAI 互換 API（LM Studio など）を利用します。
+    *   接続先・モデル名・キーは Git 管理外の `~/.config/applaud/llm.env` に書きます（`launchd` から実行されるため、シェルの環境変数ではなくファイルに保存します）。
         ```bash
-        export GOOGLE_API_KEY="YOUR_API_KEY"
+        LLM_BASE_URL="http://127.0.0.1:1234/v1"
+        LLM_MODEL="your-model-name"
+        LLM_API_KEY="local"
         ```
 5.  **`launchd` エージェントの設定 (macOSユーザー向け):**
     *   USBデバイス接続時に `file_mover.sh` を自動実行するために、`launchd` のエージェントを設定する必要があります。
@@ -117,7 +117,3 @@ AppLaudは、USBボイスレコーダーをMacに接続した際に、音声フ�
 *   `launchd.plist` の設定を簡略化する補助スクリプトや、より詳細なインストラクションの提供。
 
 詳細は `document/project.md` を参照してください。
-
-## ライセンス
-
-本ソフトウェアはMITライセンスのもとで公開しています。詳細は [LICENSE](LICENSE) を参照してください。
