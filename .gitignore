@@ -6,7 +6,19 @@ debug_outputs/find_results.txt
 debug/processed_audio/
 debug/summaries/
 debug/processed_log.jsonl
+debug/*.log
 # script/config.sh # Uncomment if you want to ignore local config changes
+
+# Local Python environment and caches
+.venv
+.venv/
+__pycache__/
+*.py[cod]
+
+# Swift Package Manager and local app builds
+.build/
+dist/
+.tmp_check/
 
 # Example audio files in dummy_usb should NOT be ignored
 # but other audio files (e.g. in AUDIO_DEST_DIR if it's outside debug/processed_audio)
@@ -21,14 +33,8 @@ debug/processed_log.jsonl
 # document/task.md
 # AppLaud ingest-complete flag (runtime artifact, Issue #2)
 .ai-agent/tmp/applaud_ingest_done.flag
-
-debug/*.log
-
-# Local Python environment and caches
-.venv/
-__pycache__/
-*.py[cod]
-
 # 実行ログと退避用の固め（実行時の生成物）
 .ai-agent/tmp/*.log
 .ai-agent/tmp/*.tar.gz
+.leakwords
+.tools/
