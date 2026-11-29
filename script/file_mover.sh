@@ -77,6 +77,12 @@ if [ -n "$VOICE_FILES_SUBDIR" ]; then
 fi
 echo "検索対象パス: $SEARCH_PATH"
 
+# 取り外したときも WatchPaths で起動されるので、録音機が無ければ何もせず終える
+if [ ! -d "$MOUNTED_DEVICE_PATH" ]; then
+    echo "録音機はつながっていません（取り外し時の起動）。何もせず終了します。"
+    exit 0
+fi
+
 # --- マウントポイントの準備待機 ---
 echo "マウントポイント準備待機中: $SEARCH_PATH"
 RETRY_COUNT=0
@@ -177,6 +183,15 @@ for audio_file_full_path in "${AUDIO_FILES[@]}"; do
         echo "ファイルの移動に成功しました。"
     fi
 done # 個別ファイル移動ループの終了
+
+# 録音機はもう要らないので、時計を合わせてから取り外す（時刻は取り外したあとに録音機が読み込む）
+"${PYTHON_BIN:-python3}" "${SCRIPT_DIR}/recorder_clock.py" "$MOUNTED_DEVICE_PATH" --recordings "${AUDIO_FILES[@]}"
+sync
+if diskutil eject "$MOUNTED_DEVICE_PATH"; then
+    echo "録音機を取り外しました。USB から抜いてかまいません。"
+else
+    echo "注意: 録音機を取り外せませんでした。時計を反映させるには、Finder で取り出してから抜いてください。" >&2
+fi
 else
     echo "ローカルオンリーモード: デバイスからの移動をスキップし、${AUDIO_DEST_DIR} 内の未処理ファイルを処理します。"
 fi
@@ -206,8 +221,10 @@ if [ $python_exit_code -eq 0 ]; then
     mkdir -p "$(dirname "$INGEST_FLAG_PATH")"
     touch "$INGEST_FLAG_PATH"
     echo "取り込み完了フラグを作成しました: $INGEST_FLAG_PATH"
+    osascript -e 'display notification "日次メモができました" with title "AppLaud 取り込み完了"' >/dev/null 2>&1 || true
 else
     echo "エラー: Pythonスクリプトの実行に失敗しました。(終了コード: $python_exit_code)" >&2
+    osascript -e 'display notification "ログを確認してください" with title "AppLaud 取り込みに失敗"' >/dev/null 2>&1 || true
 fi
 
 echo "\n全ての処理が完了しました。"
