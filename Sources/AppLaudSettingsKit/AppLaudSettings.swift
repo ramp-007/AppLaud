@@ -24,7 +24,7 @@ public struct AppLaudSettings: Codable, Equatable {
         apiModel: String = "",
         projectDirectory: String = Self.defaultPath("Documents/project/AppLaud"),
         speechBinary: String = Self.defaultPath(".local/bin/speech"),
-        asrModel: String = "reazonspeech-v2",
+        asrModel: String = "cohere-transcribe-2.0",
         vadModel: String = "silero-vad",
         pythonBinary: String = Self.defaultPath("Documents/project/AppLaud/.venv/bin/python3")
     ) {

@@ -58,7 +58,7 @@ class DayNoteTests(TempDirs):
 
     def test_digest_line_limit_grows_with_recording_length(self):
         reply = "\n".join(f"- 話題{i}" for i in range(1, 13))
-        for chars, lines in ((100, 1), (1240, 3), (4250, 9), (9000, 10)):
+        for chars, lines in ((100, 1), (450, 3), (1650, 9), (9000, 10)):
             with self.subTest(chars=chars):
                 text = "あ" * chars
                 with mock.patch.object(app, "chat", return_value=reply) as chat:

@@ -7,7 +7,8 @@ export LLM_BASE_URL=""
 export LLM_MODEL=""
 # 文字起こしは speech.cpp。モデルは初回に自動ダウンロードされる
 export SPEECH_BIN="$HOME/.local/bin/speech"
-export ASR_MODEL="reazonspeech-v2"
+export ASR_MODEL="cohere-transcribe-2.0"
+export ASR_LANGUAGE="ja"
 export VAD_MODEL="silero-vad"
 # 実行する Python（venv）
 export PYTHON_BIN="$HOME/Documents/project/AppLaud/.venv/bin/python3"
