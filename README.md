@@ -8,7 +8,7 @@ AppLaudはUSBボイスレコーダーをMacに接続した際に、音声ファ�
 
 主な変更点は次のとおりです。
 
-- 文字起こしをGemini APIからspeech.cppでのローカル実行に変更
+- 文字起こしをGemini APIからspeech.cppでのローカル実行に変更（[speech.cpp について](#speechcpp-について)）
 - 要約の送信先をOpenAI互換APIに変更
 - 録音機名・保存先・API接続先を登録する設定GUIを追加
 - APIキーの置き場所を環境変数・設定ファイル（平文）からmacOSキーチェーンに変更
@@ -38,8 +38,71 @@ AppLaudはUSBボイスレコーダーをMacに接続した際に、音声ファ�
 - Xcode Command Line Tools（SwiftUIアプリのビルドに必要）
 - Python 3.9以降（macOS付属の`/usr/bin/python3`でも動きます。標準ライブラリだけを使うので、追加のパッケージは要りません）
 - ffmpeg（MP3・M4Aの変換に必要）
-- speech.cppの`speech`バイナリ（既定では`~/.local/bin/speech`）
+- speech.cppの`speech`バイナリ（既定では`~/.local/bin/speech`。入れ方は[speech.cpp について](#speechcpp-について)）
 - USBストレージとしてマウントされるボイスレコーダー
+
+## 使っている外部ツールとモデル
+
+AppLaudはこれらを同梱しません。利用者が入れたもの、または初回に自動で取ってきたものを呼び出します。
+
+| 名前 | 何に使うか | 出どころ | ライセンス |
+| --- | --- | --- | --- |
+| speech.cpp | 文字起こしと無音判定をMac上で動かす | [nyosegawa/speech.cpp](https://github.com/nyosegawa/speech.cpp) | MIT |
+| cohere-transcribe-2.0（既定） | 文字起こしのモデル | 変換済み: [sakasegawa/cohere-transcribe-2.0-GGUF](https://huggingface.co/sakasegawa/cohere-transcribe-2.0-GGUF)、元: [CohereLabs/cohere-transcribe-2.0](https://huggingface.co/CohereLabs/cohere-transcribe-2.0) | Apache-2.0 |
+| reazonspeech-v2（以前の既定。設定で戻せます） | 文字起こしのモデル（日本語専用） | 変換済み: [sakasegawa/reazonspeech-nemo-v2-GGUF](https://huggingface.co/sakasegawa/reazonspeech-nemo-v2-GGUF)、元: [reazon-research/reazonspeech-nemo-v2](https://huggingface.co/reazon-research/reazonspeech-nemo-v2) | Apache-2.0 |
+| silero-vad（v6.2） | 話し声のある区間だけを文字起こしに回す | 変換済み: [sakasegawa/silero-vad-GGUF](https://huggingface.co/sakasegawa/silero-vad-GGUF)、元: [snakers4/silero-vad](https://github.com/snakers4/silero-vad) | MIT |
+| FFmpeg（`ffmpeg`・`ffprobe`） | MP3・M4AをWAVに変換し、長さを測る | [ffmpeg.org](https://ffmpeg.org/) | LGPL 2.1以降。GPLの部品を入れたビルドはGPL（[説明](https://ffmpeg.org/legal.html)） |
+| OpenAI互換API | 文字起こしの文章を要約する。接続先は設定GUIで登録します | 利用者が選んだ接続先 | 接続先の規約によります |
+
+- 設定GUIはSwiftUIで作っています。`Package.swift`に外部のSwiftパッケージはなく、macOSに入っている仕組み（SwiftUI・AppKit・Foundation・Security・Combine）だけを使います。
+- Pythonのスクリプトは標準ライブラリだけを使います。`requirements.txt`に書いたパッケージはありません。
+
+## speech.cpp について
+
+speech.cppは、音声の文字起こし・読み上げ・話し声の検出をMac上で動かすコマンドです。AppLaudは文字起こしをこれに任せるので、音声をインターネットに送りません。
+
+### 入れ方
+
+公式の入れ方（macOSはApple Siliconのみ）は次のとおりです。
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/nyosegawa/speech.cpp/main/install.sh | sh
+```
+
+本体は`~/.local/share/speech.cpp/<版>/`に入り、`~/.local/bin/speech`がそこを指します。新しい版へは`speech update`で更新できます。動作を確かめた版は0.15.0（Apple SiliconのGPU、Metalで実行）です。既定のcohere-transcribe-2.0は0.13.0以降で動きます。
+
+### モデル
+
+モデルは、初めて使うときにHugging Faceから自動で取ってきます。既定の組み合わせでは、cohere-transcribe-2.0が約2.3GB、silero-vadが約1.2MBです（reazonspeech-v2は約0.66GB）。最初の取り込みを待たせたくないときは、先に取っておけます。
+
+```sh
+speech pull cohere-transcribe-2.0 silero-vad
+```
+
+取ったモデルは`~/Library/Caches/speech.cpp/models`に置かれます（`SPEECH_MODEL_DIR`で変えられます）。一覧は`speech models`で見られます。
+
+### AppLaudからの呼び方
+
+`script/transcribe_summarize.py`が、録音1本ごとに次のように呼びます。
+
+```sh
+speech asr cohere-transcribe-2.0 --language ja --vad silero-vad 録音.wav
+```
+
+- speech.cppはWAVしか読めないので、MP3・M4Aはffmpegで一時的なWAVに変換してから渡します。
+- silero-vadが話し声のある区間だけを認識に回すので、無音の録音は空の結果になります。
+- 1時間を超える録音だけ、分けてから渡します。
+
+### モデルの切り替え
+
+- 文字起こしのモデルは、設定GUIの「文字起こしモデル」で変えます（例: `reazonspeech-v2`に戻す）。`speech models`で用途（task）が`recognition`の名前なら指定できます。
+- 設定GUIで保存した値（`~/.config/applaud/settings.plist`）は`script/config.sh`の`ASR_MODEL`より優先されます。`config.sh`の値は、設定ファイルがないときの既定です。
+- 言語（`ASR_LANGUAGE`、既定は`ja`）は設定GUIになく、`script/config.sh`だけで変えます。
+- `speech`の場所（「speechバイナリ」）と無音判定のモデル（「無音判定モデル」）も設定GUIで変えられます。
+
+### モデルを選んだ理由
+
+既定をreazonspeech-v2からcohere-transcribe-2.0に替えた理由は、実際の録音で比べた記録[docs/asr-model-comparison.md](docs/asr-model-comparison.md)に書いてあります。モデルを比べる道具は`script/asr_bench/bench.py`（標準ライブラリだけで動きます）にあります。使い方も同じ記録にあります。
 
 ## セットアップ
 
