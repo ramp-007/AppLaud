@@ -19,7 +19,7 @@ import wave
 CHUNK_MAX_DURATION_MS = 60 * 60 * 1000  # 60 minutes in milliseconds
 OVERLAP_MS = 1 * 60 * 1000  # 1 minute in milliseconds
 QUIET_CHAR_LIMIT = 60  # これより短い文字起こしは「ほぼ無音」として LLM に渡さない
-DIGEST_CHARS_PER_LINE = 500  # 話の量に合わせ、この文字数ごとに1行まで書かせる
+DIGEST_CHARS_PER_LINE = 200  # 話の量に合わせ、この文字数ごとに1行まで書かせる
 DIGEST_MAX_LINES = 10
 DAY_NOTE_TITLE = "1日の記録"
 DAY_PROMPT_FILENAME = "day_summary_prompt.txt"
@@ -33,7 +33,8 @@ PROGRESS_FILENAME = "progress.json"
 # 考える段階を省かせる。Swift は既定だと1本ごとに約4000トークン考え、1本に6〜12分かかっていた
 LLM_REASONING_EFFORT = os.getenv("LLM_REASONING_EFFORT", "none")
 SPEECH_BIN = os.getenv("SPEECH_BIN", str(pathlib.Path.home() / ".local/bin/speech"))
-ASR_MODEL = os.getenv("ASR_MODEL", "reazonspeech-v2")
+ASR_MODEL = os.getenv("ASR_MODEL", "cohere-transcribe-2.0")
+ASR_LANGUAGE = os.getenv("ASR_LANGUAGE", "ja")
 VAD_MODEL = os.getenv("VAD_MODEL", "silero-vad")
 ASR_TIMEOUT_SEC = 3600
 
@@ -189,7 +190,7 @@ def speech_transcribe(audio_path) -> str:
             wav_path = pathlib.Path(tmp_dir) / f"{audio_path.stem}.wav"
             export_wav(audio_path, wav_path)
         result = subprocess.run(
-            [SPEECH_BIN, "asr", ASR_MODEL, "--vad", VAD_MODEL, str(wav_path)],
+            [SPEECH_BIN, "asr", ASR_MODEL, "--language", ASR_LANGUAGE, "--vad", VAD_MODEL, str(wav_path)],
             capture_output=True,
             text=True,
             timeout=ASR_TIMEOUT_SEC,
